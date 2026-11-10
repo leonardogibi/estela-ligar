@@ -43,6 +43,8 @@
   .chave { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
   .chave input { flex: 1 1 260px; font: inherit; padding: 12px; border-radius: 8px; border: 1px solid rgba(43,255,136,.4); background: #010402; color: var(--texto); }
   .aviso { margin-top: 14px; color: var(--amarelo); font-size: .9rem; }
+  .prazo { margin: 10px 0 0; font-size: .86rem; color: var(--texto); opacity: .85; }
+  .prazo.perto { color: var(--amarelo, #ffd34d); opacity: 1; font-weight: 700; }
   .oculto { display: none !important; }
   @media (prefers-reduced-motion: reduce) { .luz.ligando, .cursor { animation: none; } canvas#chuva { display: none; } }
 </style>
@@ -62,6 +64,7 @@
       <button id="desligar" class="perigo oculto">⏻ DESLIGAR</button>
     </div>
     <div id="link" class="link oculto"></div>
+    <p id="prazo" class="prazo oculto"></p>
     <label class="modo"><input type="checkbox" id="modoAula"> <span><b>Modo aula:</b> enquanto esta página estiver aberta, se o servidor desligar sozinho, ela liga de novo (as equipes voltam de onde pararam).</span></label>
     <div id="terminal" class="terminal" role="log"></div>
     <p id="aviso" class="aviso oculto"></p>
@@ -79,7 +82,7 @@
   // ---------------------------------------------------------------- configuração
   const CODESPACE = 'gory-zombie-p77gx4969x5v3967g';                 // nome técnico do codespace "Aula Desafio Estela"
   const LINK = 'https://' + CODESPACE + '-3000.app.github.dev';      // endereço real do jogo
-  const LINK_CURTO = 'https://leonardogibi.github.io/aula';          // o que vai no quadro: redireciona para o LINK
+  const LINK_CURTO = 'https://is.gd/estela';          // o que vai no quadro → leonardogibi.github.io/aula → LINK (se o servidor mudar, troque só o aula/index.html)
   const API = 'https://api.github.com/user/codespaces/' + CODESPACE;
   const CHAVE_LS = 'estela-ligar-chave', MODO_LS = 'estela-ligar-modo';
 
@@ -144,6 +147,24 @@
   }
   function aviso(t) { const a = $('aviso'); a.textContent = t; a.classList.toggle('oculto', !t); }
 
+  /* O GitHub desliga o servidor sozinho depois de um tempo "sem uso" (4 h, o máximo). E "uso" para ele é
+   * mexer no editor do GitHub — a turma jogando NÃO conta. Ou seja: ligado às 18:15, ele desliga por
+   * volta das 22:15 mesmo com a aula no meio. A central mostra essa hora, para ninguém ser pego de surpresa. */
+  function mostrarPrazo(cs, noAr) {
+    const el = $('prazo');
+    const desde = Date.parse(cs && cs.last_used_at || ''), min = Number(cs && cs.idle_timeout_minutes) || 0;
+    if (!noAr || !desde || !min) { el.classList.add('oculto'); return; }
+    const fim = desde + min * 60000, falta = Math.round((fim - Date.now()) / 60000);
+    const hora = new Date(fim).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+    el.classList.remove('oculto');
+    el.classList.toggle('perto', falta <= 30);
+    el.textContent = falta > 30
+      ? '⏱ O GitHub desliga este servidor sozinho por volta das ' + hora + ' (' + Math.round(min / 60) + ' h depois de ligado), mesmo com a turma jogando. Se a aula passar dessa hora, desligue e ligue de novo antes de começar, ou deixe o Modo aula marcado.'
+      : falta > 0
+        ? '⚠ O GitHub deve desligar o servidor em uns ' + falta + ' min (' + hora + '). ' + (modoAula() ? 'Com o Modo aula marcado, esta página liga de novo em 1 a 2 min e as equipes voltam de onde pararam.' : 'Marque o Modo aula para esta página ligar de novo sozinha.')
+        : '⚠ Passou da hora em que o GitHub costuma desligar o servidor (' + hora + '). ' + (modoAula() ? 'Se cair, esta página liga de novo.' : 'Marque o Modo aula para ela ligar de novo sozinha.');
+  }
+
   async function verificar() {
     let cs;
     try { cs = await gh('GET'); } catch (e) { explicarErro(e); return; }
@@ -151,6 +172,7 @@
     const st = cs.state;
     const primeira = ultimo === null;
     if (st !== ultimo) { log('> servidor: ' + st, st === 'Available' ? 'ok' : st === 'Shutdown' ? 'er' : 'av'); ultimo = st; }
+    mostrarPrazo(cs, st === 'Available' && paradoHa() >= 180000);
     if (st === 'Available' && paradoHa() < 180000) { mostrar('desligando'); return; }   // o GitHub ainda não registrou o desligar
     if (st === 'Available') {
       // Já estava no ar quando a página abriu (ou foi recarregada): não precisa esperar o jogo subir.
